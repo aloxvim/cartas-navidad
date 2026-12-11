@@ -1,0 +1,31 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# ⚠️ Secretos: contraseña de MySQL, contraseña de admin y "pepper" de las claves.
+# NUNCA subir este fichero a GitHub (en el repo solo va config.example.php).
+api/config.php
+
+# Música: los mp3/wav se suben desde el panel al servidor, no a GitHub
+public/musica/*
+!public/musica/.htaccess
+dev/musica-subida/
+
+# Copias de la base de datos (contienen las dedicatorias)
+*.sql.gz
+backup*.sql
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.sw?
+CLAUDE.md

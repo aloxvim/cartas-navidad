@@ -1,0 +1,13 @@
+# Los ficheros de configuración y funciones comunes no se pueden pedir directamente
+<FilesMatch "^(config|config\.example|comun)\.php$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# No listar el contenido de la carpeta
+Options -Indexes
