@@ -303,6 +303,18 @@ body {
   }
   .papel { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .carta-entra, .aparece { animation: none !important; }
+
+  /* Cartas largas: que nada se parta entre dos páginas.
+     - La foto nunca se corta: si no cabe, pasa entera a la página siguiente. Se limita su
+       tamaño para que siempre quepa en una página, y se quita el giro (un elemento girado
+       no se puede repartir entre páginas y el navegador lo recortaba).
+     - Los párrafos intentan no partirse (si uno ocupa más de una página, se parte igual).
+     - El título no se queda solo al final de una página, ni la firma sola al principio. */
+  .foto-carta { break-inside: avoid; page-break-inside: avoid; rotate: none; transform: none; }
+  .foto-carta img { max-height: 12cm; }
+  .parrafo-carta { break-inside: avoid; page-break-inside: avoid; orphans: 3; widows: 3; }
+  .titulo-carta { break-after: avoid; page-break-after: avoid; }
+  .firma-carta { break-before: avoid; page-break-before: avoid; break-inside: avoid; }
 }
 
 /* Respetar a quien prefiere menos movimiento */

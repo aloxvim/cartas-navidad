@@ -1,11 +1,13 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { admin, normalizarClave, MUSICA_INTEGRADA, type DatosDedicatoria } from '../api'
 import { pararMusica } from '../musica'
 import Carta from './Carta'
 
 type Props = {
   id: number | null // null = dedicatoria nueva
-  onTerminar: () => void
+  vistaPrevia: boolean // true = se ve la carta en lugar del formulario
+  onCambios: (hayCambios: boolean) => void // para que el panel avise antes de salir sin guardar
+  onSesionCaducada: () => void
 }
 
 const VACIA: DatosDedicatoria = { para: '', de: '', texto: '', foto: null, musica: '', clave: '' }
@@ -29,13 +31,50 @@ function reducirFoto(archivo: File): Promise<string> {
   })
 }
 
-function FormDedicatoria({ id, onTerminar }: Props) {
+function FormDedicatoria({ id, vistaPrevia, onCambios, onSesionCaducada }: Props) {
   const [datos, setDatos] = useState<DatosDedicatoria>(VACIA)
+  // Copia (en texto) de los datos tal como están guardados en el servidor:
+  // si "datos" es distinto, hay cambios sin guardar.
+  const [guardado, setGuardado] = useState(() => JSON.stringify(VACIA))
   const [cargando, setCargando] = useState(id !== null)
+  const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState('')
-  const [vistaPrevia, setVistaPrevia] = useState(false)
+  const [aviso, setAviso] = useState('') // p. ej. "✓ Guardado"
   const [canciones, setCanciones] = useState<string[]>([])
   const [subiendo, setSubiendo] = useState(false)
+  // Id de la dedicatoria que acabamos de crear (para no volver a cargarla del servidor)
+  const idRecienCreado = useRef<number | null>(null)
+  // ¿Llegamos a la vista previa desde el formulario? (entonces "Volver a editar" = "atrás")
+  const vinoDelFormulario = useRef(false)
+
+  const hayCambios = JSON.stringify(datos) !== guardado
+  // Dirección del formulario (sin la vista previa)
+  const rutaFormulario = id === null ? '#/admin/nueva' : `#/admin/editar/${id}`
+
+  // Avisar al panel de si hay cambios sin guardar
+  useEffect(() => {
+    onCambios(hayCambios)
+  }, [hayCambios, onCambios])
+
+  // Si hay cambios sin guardar, el navegador pregunta antes de recargar o cerrar la pestaña
+  useEffect(() => {
+    if (!hayCambios) return
+    const alSalir = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', alSalir)
+    return () => window.removeEventListener('beforeunload', alSalir)
+  }, [hayCambios])
+
+  // El aviso de "Guardado" se borra solo al cabo de unos segundos
+  useEffect(() => {
+    if (!aviso) return
+    const temporizador = setTimeout(() => setAviso(''), 8000)
+    return () => clearTimeout(temporizador)
+  }, [aviso])
+
+  // Al salir de la vista previa (con el botón o con "atrás"), que se calle la música
+  useEffect(() => {
+    if (vistaPrevia) return () => pararMusica()
+  }, [vistaPrevia])
 
   // Lista de mp3/wav subidos al servidor
   useEffect(() => {
@@ -44,13 +83,24 @@ function FormDedicatoria({ id, onTerminar }: Props) {
 
   // Si estamos editando, cargamos la dedicatoria existente
   useEffect(() => {
-    if (id === null) return
+    if (id === null || id === idRecienCreado.current) return
+    let vigente = true // por si cambiamos de dedicatoria antes de que llegue la respuesta
     admin.obtener(id).then((r) => {
-      if (r.ok) setDatos({ ...r.datos, clave: '' })
-      else setError(r.error)
+      if (!vigente) return
+      if (r.ok) {
+        const cargados = { ...r.datos, clave: '' }
+        setDatos(cargados)
+        setGuardado(JSON.stringify(cargados))
+      } else {
+        if (r.estado === 401) onSesionCaducada()
+        setError(r.error)
+      }
       setCargando(false)
     })
-  }, [id])
+    return () => {
+      vigente = false
+    }
+  }, [id, onSesionCaducada])
 
   // Actualiza un solo campo del formulario
   function cambiar<K extends keyof DatosDedicatoria>(campo: K, valor: DatosDedicatoria[K]) {
@@ -75,7 +125,10 @@ function FormDedicatoria({ id, onTerminar }: Props) {
     setSubiendo(true)
     const r = await admin.subirMusica(archivo)
     setSubiendo(false)
-    if (!r.ok) return setError(r.error)
+    if (!r.ok) {
+      if (r.estado === 401) onSesionCaducada()
+      return setError(r.error)
+    }
     setCanciones((anteriores) => [...anteriores, r.datos.archivo].sort())
     cambiar('musica', r.datos.archivo) // la recién subida queda elegida
   }
@@ -84,31 +137,80 @@ function FormDedicatoria({ id, onTerminar }: Props) {
     const archivo = datos.musica
     if (!confirm(`¿Borrar "${archivo}" del servidor? Las dedicatorias que la usen se quedarán sin música.`)) return
     const r = await admin.borrarMusica(archivo)
-    if (!r.ok) return setError(r.error)
+    if (!r.ok) {
+      if (r.estado === 401) onSesionCaducada()
+      return setError(r.error)
+    }
     setCanciones((anteriores) => anteriores.filter((c) => c !== archivo))
     cambiar('musica', '')
   }
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault()
+  // Guarda y se queda en la misma pantalla (formulario o vista previa)
+  async function guardar() {
     setError('')
+    setAviso('')
+    setGuardando(true)
     const r = id === null ? await admin.crear(datos) : await admin.editar(id, datos)
-    if (r.ok) onTerminar()
-    else setError(r.error)
+    setGuardando(false)
+    if (!r.ok) {
+      if (r.estado === 401) onSesionCaducada() // se pide la contraseña y luego puedes volver a guardar
+      return setError(r.error)
+    }
+
+    // La clave no se puede volver a consultar: la vaciamos (vacía = "mantener la actual")
+    const sinClave = { ...datos, clave: '' }
+    setDatos(sinClave)
+    setGuardado(JSON.stringify(sinClave))
+    setAviso(datos.clave ? `✓ Guardado. Apunta la clave: «${normalizarClave(datos.clave)}»` : '✓ Guardado')
+
+    // Si era nueva, a partir de ahora la estamos editando (y al recargar no se duplica)
+    if (id === null) {
+      idRecienCreado.current = r.datos.id
+      onCambios(false)
+      window.location.replace(`#/admin/editar/${r.datos.id}${vistaPrevia ? '/vista-previa' : ''}`)
+    }
   }
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    guardar()
+  }
+
+  function abrirVistaPrevia() {
+    vinoDelFormulario.current = true
+    window.location.hash = `${rutaFormulario}/vista-previa`
+  }
+
+  function volverAEditar() {
+    if (vinoDelFormulario.current) window.history.back()
+    else window.location.replace(rutaFormulario) // p. ej. si entraste con "Ver" desde la lista
+  }
+
+  // Texto de estado que se ve junto a los botones
+  const estado = guardando ? 'Guardando…' : aviso || (hayCambios ? '● Cambios sin guardar' : '')
 
   if (cargando) return <p>Cargando…</p>
 
   if (vistaPrevia) {
-    // En la vista previa la música no arranca sola: se prueba con el botón "Poner música"
+    // En la vista previa la música no arranca sola: se prueba con el botón flotante 🔇
     return (
-      <Carta
-        dedicatoria={datos}
-        onVolver={() => {
-          pararMusica()
-          setVistaPrevia(false)
-        }}
-      />
+      <>
+        <div className="sticky top-0 z-40 -mx-4 mb-2 flex flex-wrap items-center gap-3 bg-noche/90 px-4 py-3 shadow-lg backdrop-blur print:hidden">
+          <button onClick={volverAEditar} className="rounded-full bg-white/15 px-5 py-1.5 hover:bg-white/25">
+            ← Volver a editar
+          </button>
+          <button
+            onClick={guardar}
+            disabled={guardando || !hayCambios}
+            className="rounded-full bg-pino px-5 py-1.5 hover:brightness-125 disabled:opacity-40"
+          >
+            Guardar
+          </button>
+          <span aria-live="polite" className="text-white/80 wrap-anywhere">{estado || 'Vista previa'}</span>
+        </div>
+        {error && <p className="rounded-lg bg-red-900/60 p-3 print:hidden">{error}</p>}
+        <Carta dedicatoria={datos} enVistaPrevia />
+      </>
     )
   }
 
@@ -206,14 +308,22 @@ function FormDedicatoria({ id, onTerminar }: Props) {
 
       {error && <p className="rounded-lg bg-red-900/60 p-3">{error}</p>}
 
-      <div className="flex flex-wrap gap-3">
-        <button type="submit" className="rounded-full bg-pino px-6 py-2 hover:brightness-125">Guardar</button>
-        <button type="button" onClick={() => setVistaPrevia(true)} className="rounded-full bg-white/15 px-6 py-2 hover:bg-white/25">
+      {/* Botones siempre visibles abajo, aunque la carta sea muy larga */}
+      <div className="sticky bottom-0 -mx-6 -mb-6 flex flex-wrap items-center gap-3 rounded-b-2xl bg-noche/90 px-6 py-3 backdrop-blur">
+        <button
+          type="submit"
+          disabled={guardando || (id !== null && !hayCambios)}
+          className="rounded-full bg-pino px-6 py-2 hover:brightness-125 disabled:opacity-40"
+        >
+          Guardar
+        </button>
+        <button type="button" onClick={abrirVistaPrevia} className="rounded-full bg-white/15 px-6 py-2 hover:bg-white/25">
           Vista previa
         </button>
-        <button type="button" onClick={onTerminar} className="rounded-full bg-white/15 px-6 py-2 hover:bg-white/25">
-          Cancelar
+        <button type="button" onClick={() => (window.location.hash = '#/admin')} className="rounded-full bg-white/15 px-6 py-2 hover:bg-white/25">
+          ← Volver a la lista
         </button>
+        <span aria-live="polite" className="text-white/80 wrap-anywhere">{estado}</span>
       </div>
     </form>
   )

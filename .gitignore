@@ -29,3 +29,6 @@ backup*.sql
 .DS_Store
 *.sw?
 CLAUDE.md
+
+# Sesiones PHP del panel (las crea el servidor en api/sesiones/)
+api/sesiones/

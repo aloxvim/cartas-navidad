@@ -20,11 +20,43 @@ const CARPETA_MUSICA = __DIR__ . '/../musica';
 // Música integrada (sintetizada en el navegador, no es un archivo)
 const MUSICA_INTEGRADA = 'noche-de-paz';
 
+// Carpeta propia para las sesiones del admin. En un hosting compartido, la carpeta común de
+// sesiones la limpian otras webs y PHP borra las sesiones tras ~24 min sin actividad: al
+// escribir una carta larga te echaba del panel. Aquí duran hasta 8 h sin actividad.
+const CARPETA_SESIONES = __DIR__ . '/sesiones';
+const DURACION_SESION = 8 * 3600; // segundos
+
+function prepararCarpetaSesiones(): void
+{
+    if (!is_dir(CARPETA_SESIONES) && !@mkdir(CARPETA_SESIONES, 0700)) {
+        return; // si no se puede crear, PHP usará su carpeta de siempre
+    }
+    // Nadie puede descargar estos ficheros desde el navegador
+    $htaccess = CARPETA_SESIONES . '/.htaccess';
+    if (!is_file($htaccess)) {
+        @file_put_contents($htaccess, implode("\n", [
+            '<IfModule mod_authz_core.c>',
+            '  Require all denied',
+            '</IfModule>',
+            '<IfModule !mod_authz_core.c>',
+            '  Order allow,deny',
+            '  Deny from all',
+            '</IfModule>',
+            '',
+        ]));
+    }
+    if (is_writable(CARPETA_SESIONES)) {
+        session_save_path(CARPETA_SESIONES);
+    }
+}
+
 // Abre la sesión PHP del administrador y dice si ha iniciado sesión.
 // Cookie solo por HTTP (no accesible desde JS) y solo desde esta web.
 function sesionAdmin(): bool
 {
     if (session_status() !== PHP_SESSION_ACTIVE) {
+        prepararCarpetaSesiones();
+        ini_set('session.gc_maxlifetime', (string) DURACION_SESION);
         session_name('navidad_admin');
         session_set_cookie_params([
             'lifetime' => 0,

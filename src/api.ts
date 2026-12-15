@@ -29,8 +29,9 @@ export type DedicatoriaResumen = {
 // Si "clave" va vacía al editar, se mantiene la clave anterior.
 export type DatosDedicatoria = Dedicatoria & { clave: string }
 
-// Respuesta genérica: o todo fue bien (con datos) o hay un mensaje de error
-export type Resultado<T> = { ok: true; datos: T } | { ok: false; error: string }
+// Respuesta genérica: o todo fue bien (con datos) o hay un mensaje de error.
+// "estado" es el código HTTP del error (401 = la sesión del admin ha caducado).
+export type Resultado<T> = { ok: true; datos: T } | { ok: false; error: string; estado?: number }
 
 // Convierte la clave a una forma "estándar" para que no importen
 // mayúsculas, tildes ni espacios de más:  "  María  José " -> "maria jose"
@@ -62,7 +63,7 @@ async function postJson<T>(url: string, cuerpo: unknown): Promise<Resultado<T>> 
 
     const json = await respuesta.json()
     if (!respuesta.ok) {
-      return { ok: false, error: json.error ?? 'Ha ocurrido un error.' }
+      return { ok: false, error: json.error ?? 'Ha ocurrido un error.', estado: respuesta.status }
     }
     return { ok: true, datos: json as T }
   } catch {
@@ -103,7 +104,9 @@ export const admin = {
         body: archivo,
       })
       const json = await respuesta.json()
-      return respuesta.ok ? { ok: true, datos: json } : { ok: false, error: json.error ?? 'No se pudo subir.' }
+      return respuesta.ok
+        ? { ok: true, datos: json }
+        : { ok: false, error: json.error ?? 'No se pudo subir.', estado: respuesta.status }
     } catch {
       return { ok: false, error: 'No se pudo subir el archivo (¿es demasiado grande?).' }
     }

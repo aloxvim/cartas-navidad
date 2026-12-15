@@ -4,10 +4,10 @@ import Inicio from './components/Inicio'
 import Admin from './components/Admin'
 
 // "Rutas" muy sencillas con el # de la URL, para no necesitar configurar el servidor:
-//   https://tuweb/          -> página para abrir un regalo
-//   https://tuweb/#/admin   -> panel de administración
+//   https://tuweb/            -> página para abrir un regalo
+//   https://tuweb/#/admin...  -> panel de administración (Admin.tsx reparte el resto de la ruta)
 function leerRuta() {
-  return window.location.hash === '#/admin' ? 'admin' : 'inicio'
+  return window.location.hash.startsWith('#/admin') ? 'admin' : 'inicio'
 }
 
 function App() {
