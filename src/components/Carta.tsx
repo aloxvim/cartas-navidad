@@ -66,7 +66,7 @@ function Carta({ dedicatoria, onVolver, enVistaPrevia = false }: Props) {
 
           {foto && (
             <figure
-              className="aparece foto-carta mx-auto my-6 w-fit rotate-2 bg-white p-3 pb-8 shadow-lg print:shadow-none"
+              className="aparece foto-carta mx-auto my-6 w-fit not-print:rotate-2 bg-white p-3 pb-8 shadow-lg print:shadow-none"
               style={{ animationDelay: `${0.7 + parrafos.length * 0.35}s` }}
             >
               <img src={foto} alt="Foto de la dedicatoria" className="max-h-80 max-w-full object-contain" />
@@ -82,7 +82,7 @@ function Carta({ dedicatoria, onVolver, enVistaPrevia = false }: Props) {
             </p>
           )}
 
-          <p className="mt-6 text-center text-2xl" aria-hidden="true">❄️ 🎁 ❄️</p>
+          <p className="adornos-carta mt-6 text-center text-2xl" aria-hidden="true">❄️ 🎁 ❄️</p>
         </div>
       </article>
 
